@@ -1,9 +1,9 @@
 # config.py: shared settings for all experiments
 
-SEEDS = [0, 1, 2, 3, 4]          # 5 seeds per agent -> 10 training runs total
+SEEDS = [0, 1, 2]                # 3 seeds per agent -> 6 training runs per phase
 AGENTS = ["curriculum", "baseline"]
 
-TOTAL_TIMESTEPS = 2_000_000      # same budget for both agents (tune later)
+TOTAL_TIMESTEPS = 1_500_000      # same budget for both agents
 
 # Curriculum advancement
 SUCCESS_WINDOW = 100             # episodes used to measure success rate
@@ -16,29 +16,64 @@ R_COLLISION = -1.0
 R_STEP = -0.01
 
 # Evaluation
-EVAL_EPISODES = 200              # unseen Stage 4 layouts per seed
+EVAL_EPISODES = 200              # unseen final-stage layouts per seed
 EVAL_SEED_OFFSET = 10_000        # keeps eval layouts separate from training layouts
 
 RESULTS_DIR = "results"
 FIGURES_DIR = "figures"
 
-# Curriculum stages (Step 6). Each stage is a set of WarehouseEnv settings.
-# Stages 1-2 only teach navigation; stages 3-4 add PICK and DROP.
+# Curriculum stages (Step 6). Each stage is a set of WarehouseEnv settings;
+# anything a stage leaves out takes its default from STAGE_DEFAULTS.
 # max_goal_dist limits how far the robot starts from its first target.
-STAGES = {
-    1: dict(task="navigate", clutter_density=0.05, max_goal_dist=6),
-    2: dict(task="navigate", clutter_density=0.10, max_goal_dist=None),
-    3: dict(task="full", clutter_density=0.10, max_goal_dist=6),
-    4: dict(task="full", clutter_density=0.20, max_goal_dist=None),  # the real task
-}
-FINAL_STAGE = 4
+STAGE_DEFAULTS = dict(task="full", clutter_density=0.20, max_goal_dist=None,
+                      max_order_dist=None, drop_only_at_goal=False)
 
-# Version 2 of the curriculum (after the first runs stalled at Stage 3).
-# Stage 3 now also keeps the order close to the pickup zone, so the first
-# PICK -> carry -> DROP episodes are short enough to be found by exploration.
-STAGES_V2 = dict(STAGES)
-STAGES_V2[3] = dict(task="full", clutter_density=0.10, max_goal_dist=4, max_order_dist=6)
+# Phase 2 (first runs, Nov 26). Stalled at Stage 3. Kept so those runs can be reproduced.
+STAGES_PHASE2 = {
+    1: dict(task="navigate", clutter_density=0.05, max_goal_dist=6),
+    2: dict(task="navigate", clutter_density=0.10),
+    3: dict(task="full", clutter_density=0.10, max_goal_dist=6),
+    4: dict(task="full", clutter_density=0.20),  # the real task
+}
+# Phase 2, version 2: Stage 3 keeps the order close to the pickup zone. Also stalled.
+STAGES_PHASE2_V2 = dict(STAGES_PHASE2)
+STAGES_PHASE2_V2[3] = dict(task="full", clutter_density=0.10, max_goal_dist=4, max_order_dist=6)
+
+# Phase 3. New Stage 3 ("guided delivery"): the full task, but DROP is only allowed
+# on the goal cell, so the robot learns PICK -> carry -> DROP without wrong drops.
+# Stage 4 then allows DROP on every delivery cell again (the old Stage 3).
+STAGES_PHASE3 = {
+    1: dict(task="navigate", clutter_density=0.05, max_goal_dist=6),
+    2: dict(task="navigate", clutter_density=0.10),
+    3: dict(task="full", clutter_density=0.10, max_goal_dist=6, drop_only_at_goal=True),
+    4: dict(task="full", clutter_density=0.10, max_goal_dist=6),
+    5: dict(task="full", clutter_density=0.20),  # the real task
+}
+
+# Everything that defines a training setup. The baseline uses the same setup but
+# trains only on the final stage (the real task), which is identical in all setups.
+#   ent_coef   entropy bonus: keeps the policy exploring (0 = SB3 default)
+#   mix_prob   share of curriculum episodes replayed from a random earlier stage
+CURRICULA = {
+    "phase2":    dict(stages=STAGES_PHASE2, ent_coef=0.0, mix_prob=0.0, suffix=""),
+    "phase2_v2": dict(stages=STAGES_PHASE2_V2, ent_coef=0.0, mix_prob=0.0, suffix="_v2"),
+    "phase3":    dict(stages=STAGES_PHASE3, ent_coef=0.01, mix_prob=0.2, suffix="_p3"),
+}
+DEFAULT_CURRICULUM = "phase3"
+
+
+def stage_settings(curriculum, stage):
+    """Full WarehouseEnv settings for one stage (defaults filled in)."""
+    return {**STAGE_DEFAULTS, **CURRICULA[curriculum]["stages"][stage]}
+
+
+def final_stage(curriculum):
+    return max(CURRICULA[curriculum]["stages"])
+
 
 N_ENVS = 4                       # parallel environments per training run
-EVAL_EVERY = 50_000              # steps between Stage 4 checks during training
-EVAL_DURING_TRAINING = 50        # Stage 4 episodes per check
+EVAL_EVERY = 50_000              # steps between final-stage checks during training
+EVAL_DURING_TRAINING = 50        # final-stage episodes per check
+# Trained robots sample their actions (deterministic=False) in every evaluation:
+# with no memory, the greedy policy tends to loop back and forth between two cells.
+EVAL_DETERMINISTIC = False

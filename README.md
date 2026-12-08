@@ -6,7 +6,7 @@ A single robot in a 2D grid warehouse picks up an object at the pickup zone and 
  
 ## Status
  
-The environment is complete and tested. The first training runs are done (3 seeds per agent, 1.5M steps): the curriculum agent passes the navigation stages but gets stuck at Stage 3 (pick and drop), and the baseline never delivers. See [Phase 2 results](#phase-2-results).
+The environment is complete and tested. The first training runs (Phase 2: 3 seeds per agent, 1.5M steps) stalled at the pick-and-drop stage, and the baseline never delivered; see [Phase 2 results](#phase-2-results). Phase 3 adds a guided delivery stage, replay of earlier stages, and an entropy bonus; see [Phase 3](#phase-3-fixing-the-stage-3-stall).
  
 | Step | What | Status |
 |---|---|---|
@@ -15,9 +15,9 @@ The environment is complete and tested. The first training runs are done (3 seed
 | 3 | Gymnasium environment (`reset`, `step`, observations, rewards, action masks) | Done |
 | 4 | Pygame rendering | Done |
 | 5 | Sanity checks (random agent, `check_env`) | Done |
-| 6 | Define Stages 1–4 | Done (Stage 3 needs rework) |
+| 6 | Define curriculum stages | Done; Phase 3 adds a guided delivery stage |
 | 7 | Curriculum logic (advance at >80% success over last 100 episodes) | Done |
-| 8 | Training: curriculum vs. baseline, 5 seeds each | First runs: 3 seeds each, 1.5M steps |
+| 8 | Training: curriculum vs. baseline, 3 seeds each | Phase 2 done; Phase 3 next |
 | 9 | Evaluation on unseen Stage 4 layouts | Done for the first runs |
 | 10 | Plots, results, rollout videos | First version |
  
@@ -66,11 +66,12 @@ warehouse-rl/
  
 All shared settings are defined in `config.py`, so the curriculum agent and the baseline always use identical values. Settings should be changed here rather than in individual files.
  
-- **Seeds:** `[0, 1, 2, 3, 4]` (2 agents × 5 seeds = 10 training runs)
-- **Training budget:** 2M steps per run (provisional; to be tuned based on run time)
+- **Seeds:** `[0, 1, 2]` (2 agents × 3 seeds = 6 training runs per phase)
+- **Training budget:** 1.5M steps per run
 - **Curriculum:** advance to the next stage when the success rate over the last 100 episodes is above 80%
 - **Rewards:** +10 correct delivery, −5 wrong drop, −1 collision, −0.01 per step
-- **Evaluation:** 200 unseen Stage 4 layouts per seed
+- **Evaluation:** 200 unseen final-stage layouts per seed; trained robots sample their actions in every evaluation
+- **Curricula:** `CURRICULA` holds each training setup (stages, entropy bonus, mixing). `phase2` and `phase2_v2` reproduce the first runs; `phase3` is the default
 ## The map (`env/warehouse_map.py`)
  
 `python test_map.py` prints example maps and runs the generator checks.
@@ -170,10 +171,10 @@ The scripted agents in `env/scripted.py` are references, not learning agents. Th
 
 ```bash
 python sanity_check.py                                   # Step 5
-python train.py --agent curriculum --seed 0 --steps 1500000
-python train.py --agent baseline --seed 0 --steps 1500000
-python evaluate.py                                       # results/eval.csv
-python plot.py                                           # figures/learning_curves.png
+python train.py --agent curriculum --seed 0 --curriculum phase2
+python train.py --agent baseline --seed 0 --curriculum phase2
+python evaluate.py --runs "*_s[0-9]" --checkpoints        # results/eval.csv
+python plot.py --curriculum phase2                       # figures/learning_curves.png
 python record_video.py --seed 1                          # figures/phase2_demo.mp4
 ```
 
@@ -193,7 +194,40 @@ python record_video.py --seed 1                          # figures/phase2_demo.m
 
 **Why Stage 3 stalls:** after the navigation stages the robot drops the object on the first delivery cell it reaches. Most of those drops are wrong (−5), and standing still for 200 steps only costs −2, so PPO settles on standing still. An easier Stage 3 (`--v2`, order within 6 cells of the pickup zone) briefly reached 16–22% training success and then collapsed the same way.
 
-**Next:** a bridge stage where wrong drops are rare (order close to the pickup zone and few other delivery cells nearby), mixing in earlier-stage episodes so navigation is not forgotten, and an entropy bonus so the policy keeps exploring. Frame stacking for the back-and-forth loops in front of shelves. If Stage 3 still stalls, the backup plan from the proposal: PICK and DROP are scripted and the policy only learns navigation, which already works.
+## Phase 3: fixing the Stage 3 stall
+
+Three changes, applied to both agents where they apply. Frame stacking is held back and will be tested separately, since it changes the observation.
+
+1. **Guided delivery stage (curriculum).** A new Stage 3: the full task, but DROP is masked everywhere except the goal cell, so wrong drops are impossible. The robot learns PICK → carry → DROP at the goal without the −5 pushing it away from dropping. The next stage allows DROP on every delivery cell again. Rewards are unchanged.
+2. **Mixing earlier stages (curriculum).** From Stage 2 on, 20% of training episodes replay a random earlier stage, so navigation is not forgotten. Replayed episodes report `replay=True` and do not count toward the 80% threshold.
+3. **Entropy bonus (both agents).** `ent_coef=0.01` (SB3 default is 0), so the policy keeps exploring instead of settling on wandering until the step limit.
+
+**Stages** (`STAGES_PHASE3` in `config.py`):
+
+| Stage | Task | Clutter | Other |
+|---|---|---|---|
+| 1 | Navigate | 5% | Start at most 6 cells from the goal |
+| 2 | Navigate | 10% | Any start |
+| 3 | Full task, guided | 10% | Start at most 6 cells from the pickup zone; DROP only at the goal |
+| 4 | Full task | 10% | Start at most 6 cells from the pickup zone (Phase 2's Stage 3) |
+| 5 | Full task | 20% | The real task; the baseline trains only on this stage |
+
+```bash
+python test_env.py                                       # 11 checks, including guided delivery and mixing
+python train.py --agent curriculum --seed 0              # results/curriculum_p3_s0/
+python train.py --agent baseline --seed 0                # results/baseline_p3_s0/
+python evaluate.py --runs "*_p3_s*"                      # results/eval.csv
+python plot.py                                           # figures/learning_curves_phase3.png
+```
+
+Each run writes `run.json` with its setup, so `evaluate.py` evaluates every run on its own curriculum's stages.
+
+Other changes in this phase:
+
+- The curriculum no longer resets all environments when it advances; the new stage starts as each environment begins its next episode, and episodes still running from the previous stage are not counted.
+- Evaluation during training now also samples actions, matching `evaluate.py`, so the two sets of numbers are comparable. The final-stage columns in `eval_curve.csv` are named `final_*` (they were `stage4_*`).
+
+**Fallback:** if the full task still stalls, the backup plan from the proposal applies: PICK and DROP are scripted and the policy only learns navigation, which already works.
  
 ## Possible extensions
  

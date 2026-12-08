@@ -51,7 +51,7 @@ def card(size, lines, seconds=3):
 
 
 def episode(policy, layout_seed, label, stage):
-    env = WarehouseEnv(**config.STAGES[stage], render_mode="rgb_array")
+    env = WarehouseEnv(**config.stage_settings("phase2", stage), render_mode="rgb_array")
     obs, _ = env.reset(seed=layout_seed)
     frames = [header(env.render(), label)]
     done = False

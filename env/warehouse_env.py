@@ -13,6 +13,18 @@ Tasks:
     "full"      pick up at the pickup zone, then drop at the goal delivery cell
     "navigate"  just reach the goal cell (PICK and DROP are always masked);
                 used by the early curriculum stages
+
+Curriculum settings (all can be changed with set_settings()):
+    drop_only_at_goal  mask DROP everywhere except the goal cell, so wrong drops
+                       are impossible (the "guided delivery" stage)
+    mix_settings       list of earlier-stage settings; with probability mix_prob an
+    mix_prob           episode uses one of them instead, so earlier skills are not
+                       forgotten. Those episodes report replay=True in their info.
+    tag                label reported in the episode's final info (the curriculum
+                       stores the stage number here)
+
+self.base_settings holds what set_settings() configured; self.settings holds the
+settings of the current episode (base, or a replayed earlier stage).
 """
 import gymnasium as gym
 import numpy as np
@@ -31,14 +43,18 @@ class WarehouseEnv(gym.Env):
 
     def __init__(self, width=15, height=15, shelves=True, clutter_density=0.20,
                  task="full", max_goal_dist=None, max_order_dist=None, max_steps=200,
+                 drop_only_at_goal=False, mix_settings=None, mix_prob=0.0, tag=None,
                  render_mode=None):
         super().__init__()
         assert task in ("full", "navigate")
         assert shelves or task == "navigate", "the full task needs shelves"
-        self.settings = dict(width=width, height=height, shelves=shelves,
-                             clutter_density=clutter_density, task=task,
-                             max_goal_dist=max_goal_dist, max_order_dist=max_order_dist,
-                             max_steps=max_steps)
+        self.base_settings = dict(width=width, height=height, shelves=shelves,
+                                  clutter_density=clutter_density, task=task,
+                                  max_goal_dist=max_goal_dist, max_order_dist=max_order_dist,
+                                  max_steps=max_steps, drop_only_at_goal=drop_only_at_goal,
+                                  mix_settings=mix_settings, mix_prob=mix_prob, tag=tag)
+        self.settings = dict(self.base_settings)
+        self.replay = False
         assert render_mode is None or render_mode in self.metadata["render_modes"]
         self.render_mode = render_mode
         self.renderer = None
@@ -55,16 +71,23 @@ class WarehouseEnv(gym.Env):
     def set_settings(self, **kwargs):
         """Change the task settings. Takes effect at the next reset().
         The curriculum (Step 7) calls this to move between stages."""
-        unknown = set(kwargs) - set(self.settings)
+        unknown = set(kwargs) - set(self.base_settings)
         assert not unknown, f"unknown settings: {unknown}"
-        self.settings.update(kwargs)
+        self.base_settings.update(kwargs)
 
     # gym API
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
-        s = self.settings
         if options:
             self.set_settings(**options)
+        base = self.base_settings
+        self.replay = False
+        self.settings = dict(base)
+        if base["mix_settings"] and self.np_random.random() < base["mix_prob"]:
+            earlier = base["mix_settings"][self.np_random.integers(len(base["mix_settings"]))]
+            self.settings.update(earlier, mix_settings=None, mix_prob=0.0)
+            self.replay = True
+        s = self.settings
 
         self.map = WarehouseMap(width=s["width"], height=s["height"], shelves=s["shelves"],
                                 clutter_density=s["clutter_density"], rng=self.np_random)
@@ -124,7 +147,8 @@ class WarehouseEnv(gym.Env):
             info.update(is_success=outcome == "success",
                         wrong_drop=outcome == "wrong_drop",
                         episode_steps=self.steps,
-                        shortest_path=self.shortest_path)
+                        shortest_path=self.shortest_path,
+                        tag=s["tag"], replay=self.replay)
         if self.render_mode == "human":
             self.render()
         return self._obs(), float(reward), terminated, truncated, info
@@ -164,6 +188,8 @@ class WarehouseEnv(gym.Env):
                 and self.robot in self.map.pickup)
 
     def _can_drop(self):
+        if self.settings["drop_only_at_goal"]:
+            return self.carrying and self.robot == self.goal
         return self.carrying and self.map.is_delivery_cell(*self.robot)
 
     def _place_robot_and_goal(self):

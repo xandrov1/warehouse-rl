@@ -127,4 +127,39 @@ env.reset(seed=0)
 assert env.settings["max_steps"] == 100 and env.map.n_clutter < 20
 print("9. set_settings: OK")
 
-print("\nAll Step 3 checks passed.")
+# 10. Guided delivery stage: DROP is masked everywhere except the goal cell
+guided = WarehouseEnv(clutter_density=0.10, drop_only_at_goal=True)
+for seed in range(50):
+    guided.reset(seed=seed)
+    run(guided, path_moves(guided, best_pickup(guided)) + [PICK])
+    # pass over other delivery cells on the way: DROP must stay masked there
+    wrong = next(c for c in guided.map.delivery_cells if c != guided.goal)
+    for a in path_moves(guided, wrong):
+        guided.step(a)
+        assert guided.action_masks()[DROP] == (guided.robot == guided.goal)
+    _, (_, _, term, _, info) = run(guided, path_moves(guided, guided.goal) + [DROP])
+    assert term and info["is_success"]
+print("10. Guided delivery (DROP only at the goal): OK")
+
+# 11. Mixing: a share of episodes replays an earlier stage and is flagged as a replay
+earlier = dict(task="navigate", clutter_density=0.05, max_goal_dist=6, tag=1)
+mixed = WarehouseEnv(clutter_density=0.10, tag=3, mix_settings=[earlier], mix_prob=0.2)
+replays = 0
+for seed in range(1000):
+    mixed.reset(seed=seed)
+    if mixed.replay:
+        replays += 1
+        assert mixed.settings["task"] == "navigate" and mixed.settings["tag"] == 1
+    else:
+        assert mixed.settings["task"] == "full" and mixed.settings["tag"] == 3
+    assert mixed.base_settings["tag"] == 3  # replays never change the configured stage
+    actions = path_moves(mixed, mixed.goal) if mixed.replay else (
+        path_moves(mixed, best_pickup(mixed)) + [PICK])
+    for a in actions:
+        _, _, term, _, info = mixed.step(a)
+    if mixed.replay:
+        assert term and info["replay"] and info["tag"] == 1
+assert 150 < replays < 250, replays
+print(f"11. Mixing earlier stages: OK ({replays}/1000 episodes replayed, expected about 200)")
+
+print("\nAll environment checks passed.")
