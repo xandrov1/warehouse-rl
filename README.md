@@ -2,11 +2,11 @@
  
 MSML642 · Group 12
  
-A single robot in a 2D grid warehouse picks up an object at the pickup zone and delivers it to an assigned spot on a shelf. The robot is trained with MaskablePPO under two conditions, with a curriculum and without one, to compare learning under sparse rewards. Each condition is trained with 5 random seeds.
+A single robot in a 2D grid warehouse picks up an object at the pickup zone and delivers it to an assigned spot on a shelf. The robot is trained with MaskablePPO under two conditions, with a curriculum and without one, to compare learning under sparse rewards. Each condition is trained with 3 random seeds.
  
 ## Status
  
-The environment is complete and tested. The first training runs (Phase 2: 3 seeds per agent, 1.5M steps) stalled at the pick-and-drop stage, and the baseline never delivered; see [Phase 2 results](#phase-2-results). Phase 3 adds a guided delivery stage, replay of earlier stages, and an entropy bonus; see [Phase 3](#phase-3-fixing-the-stage-3-stall).
+The environment is complete and tested. The first training runs (Phase 2: 3 seeds per agent, 1.5M steps) stalled at the pick-and-drop stage, and the baseline never delivered; see [Phase 2 results](#phase-2-results). Phase 3 added a guided delivery stage, replay of earlier stages, and an entropy bonus: every seed got through pick and drop and one reached the real task, but two collapsed when the guidance was removed; see [Phase 3](#phase-3-fixing-the-stage-3-stall). Phase 4 removes the guidance gradually: all three seeds learned the full task, with 24–25% success on the real task (baseline 0%); see [Phase 4](#phase-4-gradual-unmasking).
  
 | Step | What | Status |
 |---|---|---|
@@ -17,8 +17,8 @@ The environment is complete and tested. The first training runs (Phase 2: 3 seed
 | 5 | Sanity checks (random agent, `check_env`) | Done |
 | 6 | Define curriculum stages | Done; Phase 3 adds a guided delivery stage |
 | 7 | Curriculum logic (advance at >80% success over last 100 episodes) | Done |
-| 8 | Training: curriculum vs. baseline, 3 seeds each | Phase 2 done; Phase 3 next |
-| 9 | Evaluation on unseen Stage 4 layouts | Done for the first runs |
+| 8 | Training: curriculum vs. baseline, 3 seeds each | Phases 2, 3 and 4 done |
+| 9 | Evaluation on unseen final-stage layouts | Done for Phases 2, 3 and 4 |
 | 10 | Plots, results, rollout videos | First version |
  
 ## Setup
@@ -71,7 +71,7 @@ All shared settings are defined in `config.py`, so the curriculum agent and the 
 - **Curriculum:** advance to the next stage when the success rate over the last 100 episodes is above 80%
 - **Rewards:** +10 correct delivery, −5 wrong drop, −1 collision, −0.01 per step
 - **Evaluation:** 200 unseen final-stage layouts per seed; trained robots sample their actions in every evaluation
-- **Curricula:** `CURRICULA` holds each training setup (stages, entropy bonus, mixing). `phase2` and `phase2_v2` reproduce the first runs; `phase3` is the default
+- **Curricula:** `CURRICULA` holds each training setup (stages, entropy bonus, mixing). `phase2` and `phase2_v2` reproduce the first runs; `phase4` is the default
 ## The map (`env/warehouse_map.py`)
  
 `python test_map.py` prints example maps and runs the generator checks.
@@ -115,7 +115,7 @@ A map has 64 possible delivery cells with no clutter, and 42–59 under heavy cl
  
 ## The environment (`env/warehouse_env.py`)
  
-`python test_env.py` runs 9 scripted checks covering every rule below.
+`python test_env.py` runs 12 scripted checks covering every rule below.
  
 **Episode.** `reset()` builds a new map, chooses one delivery cell as the goal, and places the robot on a random open cell. Same seed, same episode.
  
@@ -214,10 +214,10 @@ Three changes, applied to both agents where they apply. Frame stacking is held b
 
 ```bash
 python test_env.py                                       # 11 checks, including guided delivery and mixing
-python train.py --agent curriculum --seed 0              # results/curriculum_p3_s0/
-python train.py --agent baseline --seed 0                # results/baseline_p3_s0/
-python evaluate.py --runs "*_p3_s*"                      # results/eval.csv
-python plot.py                                           # figures/learning_curves_phase3.png
+python train.py --agent curriculum --seed 0 --curriculum phase3
+python train.py --agent baseline --seed 0 --curriculum phase3
+python evaluate.py --runs "*_p3_s*" --out results/eval_phase3.csv
+python plot.py --curriculum phase3
 ```
 
 Each run writes `run.json` with its setup, so `evaluate.py` evaluates every run on its own curriculum's stages.
@@ -227,7 +227,61 @@ Other changes in this phase:
 - The curriculum no longer resets all environments when it advances; the new stage starts as each environment begins its next episode, and episodes still running from the previous stage are not counted.
 - Evaluation during training now also samples actions, matching `evaluate.py`, so the two sets of numbers are comparable. The final-stage columns in `eval_curve.csv` are named `final_*` (they were `stage4_*`).
 
-**Fallback:** if the full task still stalls, the backup plan from the proposal applies: PICK and DROP are scripted and the policy only learns navigation, which already works.
+### Phase 3 results
+
+3 seeds per agent, 1.5M steps. Real-task numbers below are from `evaluate.py` (200 unseen layouts per seed).
+
+| Run | Stages passed | Real task (Stage 5) |
+|---|---|---|
+| Curriculum, seed 0 | 1 at 63k, 2 at 309k, 3 at 387k, 4 at 840k | 25% |
+| Curriculum, seed 1 | 1 at 52k, 2 at 298k, 3 at 334k | 0% (collapsed at Stage 4) |
+| Curriculum, seed 2 | 1 at 60k, 2 at 95k, 3 at 347k | 0% (collapsed at Stage 4) |
+| Baseline, seeds 0–2 | (trains on Stage 5 only) | 0% |
+
+The guided stage fixed the Phase 2 stall: every seed learned PICK → carry → DROP at the goal (Phase 2: no seed passed pick and drop). Seed 0 is the first agent to complete deliveries on the real task. The baseline never completed one, even with the entropy bonus.
+
+**Why seeds 1 and 2 collapsed:** the policy never sees the mask. In the guided stage the mask decided where DROP worked, so a policy that wants to drop everywhere was never penalized; it learned "drop whenever DROP is available", not "drop when (dx, dy) is (0, 0)". When Stage 4 removed the mask, those policies dropped on the first delivery cell they reached, took −5 on most episodes, and settled on wandering until the step limit, as in Phase 2.
+
+## Phase 4: gradual unmasking
+
+The guidance is removed in steps instead of all at once. New setting `drop_mask_prob`: the chance that an episode is guided (DROP only at the goal). Each episode reports `guided` in its final info.
+
+| Stage | Task | Clutter | Guided episodes |
+|---|---|---|---|
+| 1 | Navigate, start at most 6 cells from the goal | 5% | |
+| 2 | Navigate, any start | 10% | |
+| 3 | Full task, start at most 6 cells from the pickup zone | 10% | 100% |
+| 4 | Full task, start at most 6 cells from the pickup zone | 10% | **50% (new)** |
+| 5 | Full task, start at most 6 cells from the pickup zone | 10% | 0% |
+| 6 | Full task (the real task) | 20% | 0% |
+
+In Stage 4, unguided episodes make wrong drops cost −5, so the robot has to use (dx, dy) to decide where to drop, while the guided half keeps producing successful deliveries so it does not give up on dropping. All other settings match Phase 3 (entropy bonus 0.01, 20% replay of earlier stages, 3 seeds, 1.5M steps).
+
+**Baseline:** the real task and the entropy bonus are the same as in Phase 3, so the Phase 3 baseline runs (`results/baseline_p3_s*`) are the comparison; `plot.py` uses them automatically. Only the curriculum needs new runs.
+
+```bash
+python test_env.py                                       # 12 checks, including gradual unmasking
+python train.py --agent curriculum --seed 0              # results/curriculum_p4_s0/ (also seeds 1, 2)
+python evaluate.py --runs "*_p[34]_s*" --out results/eval_phase4.csv
+python plot.py                                           # figures/learning_curves_phase4.png
+```
+
+Phase 3 runs can be reproduced with `--curriculum phase3` (and `python plot.py --curriculum phase3`).
+
+### Phase 4 results
+
+Real-task numbers from `evaluate.py` (`results/eval_phase4.csv`, 200 unseen layouts per seed). Baseline: the Phase 3 runs.
+
+| Run | Stage 5 (full task, no guidance) | Real task (Stage 6) |
+|---|---|---|
+| Curriculum, seed 0 | 74% | 24% |
+| Curriculum, seed 1 | 76% | 24.5% |
+| Curriculum, seed 2 | 70% | 25% |
+| Baseline, seeds 0–2 | 0% | 0% |
+
+All three seeds learned the full task (Phase 3: one of three). Wrong drops stay low (7–9% on Stage 5, 3–5% on the real task), so the robot drops based on (dx, dy), not because DROP is available. On the real task it picks up the object in only about 50% of episodes: the remaining gap is navigating heavy clutter from far starts, where Stage 5 → 6 raises clutter from 10% to 20% and removes the start-distance limit at the same time.
+
+![Phase 4 learning curves](figures/learning_curves_phase4.png)
  
 ## Possible extensions
  

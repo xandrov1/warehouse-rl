@@ -162,4 +162,26 @@ for seed in range(1000):
 assert 150 < replays < 250, replays
 print(f"11. Mixing earlier stages: OK ({replays}/1000 episodes replayed, expected about 200)")
 
+# 12. Gradual unmasking: with drop_mask_prob=0.5 about half the episodes are guided.
+#     Guided: DROP masked on wrong delivery cells. Unguided: DROP allowed there (wrong drop).
+half = WarehouseEnv(clutter_density=0.10, drop_mask_prob=0.5)
+guided_count = 0
+for seed in range(400):
+    half.reset(seed=seed)
+    guided_count += half.guided
+    run(half, path_moves(half, best_pickup(half)) + [PICK])
+    wrong = next(c for c in half.map.delivery_cells if c != half.goal)
+    run(half, path_moves(half, wrong))
+    assert half.action_masks()[DROP] == (not half.guided)
+    if not half.guided:
+        _, _, term, _, info = half.step(DROP)
+        assert term and info["wrong_drop"] and not info["guided"]
+assert 160 < guided_count < 240, guided_count
+# the layout does not depend on drop_mask_prob
+a = WarehouseEnv(clutter_density=0.10, drop_mask_prob=0.5)
+b = WarehouseEnv(clutter_density=0.10)
+a.reset(seed=5); b.reset(seed=5)
+assert (a.map.grid == b.map.grid).all() and a.goal == b.goal and a.robot == b.robot
+print(f"12. Gradual unmasking: OK ({guided_count}/400 episodes guided, expected about 200)")
+
 print("\nAll environment checks passed.")

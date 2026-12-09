@@ -2,7 +2,7 @@
 
     python train.py --agent curriculum --seed 0
     python train.py --agent baseline --seed 0
-    python train.py --agent curriculum --seed 0 --curriculum phase2   # reproduce the first runs
+    python train.py --agent curriculum --seed 0 --curriculum phase3   # reproduce earlier runs
 
 curriculum  starts at Stage 1 and moves up a stage when the success rate over the
             last 100 episodes of the current stage is above 80%. After Stage 1, a
@@ -12,7 +12,7 @@ baseline    trains on the final stage (the real task) the whole time.
 
 Both agents use the same setup (entropy bonus, step budget) and are checked on the
 same final-stage layouts every EVAL_EVERY steps, so their curves compare directly.
-Writes results/<agent><suffix>_s<seed>/ (suffix "_p3" for phase3, "" for phase2).
+Writes results/<agent><suffix>_s<seed>/ (suffix "_p4" for phase4, "_p3" for phase3, "" for phase2).
 """
 import argparse
 import csv
@@ -127,6 +127,9 @@ if __name__ == "__main__":
     args = p.parse_args()
 
     setup = config.CURRICULA[args.curriculum]
+    if args.agent == "baseline" and setup["baseline_suffix"] != setup["suffix"]:
+        print(f"note: {args.curriculum} shares its baseline with results/baseline"
+              f"{setup['baseline_suffix']}_s*; this run is not needed for the comparison", flush=True)
     torch.set_num_threads(1)
     name = args.name or f"{args.agent}{setup['suffix']}"
     out_dir = os.path.join(config.RESULTS_DIR, f"{name}_s{args.seed}")

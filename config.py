@@ -26,7 +26,7 @@ FIGURES_DIR = "figures"
 # anything a stage leaves out takes its default from STAGE_DEFAULTS.
 # max_goal_dist limits how far the robot starts from its first target.
 STAGE_DEFAULTS = dict(task="full", clutter_density=0.20, max_goal_dist=None,
-                      max_order_dist=None, drop_only_at_goal=False)
+                      max_order_dist=None, drop_only_at_goal=False, drop_mask_prob=0.0)
 
 # Phase 2 (first runs, Nov 26). Stalled at Stage 3. Kept so those runs can be reproduced.
 STAGES_PHASE2 = {
@@ -50,16 +50,39 @@ STAGES_PHASE3 = {
     5: dict(task="full", clutter_density=0.20),  # the real task
 }
 
+# Phase 4. Phase 3 got every seed through the guided stage, but 2 of 3 collapsed when
+# the guidance was removed all at once: the mask had done the work of deciding where to
+# drop, so the robot learned "drop whenever DROP is available" instead of "drop when
+# the arrow (dx, dy) says I have arrived". Phase 4 removes the guidance gradually:
+# in Stage 4 only half the episodes are guided, so wrong drops start to cost -5 while
+# the guided half keeps producing successful deliveries.
+STAGES_PHASE4 = {
+    1: dict(task="navigate", clutter_density=0.05, max_goal_dist=6),
+    2: dict(task="navigate", clutter_density=0.10),
+    3: dict(task="full", clutter_density=0.10, max_goal_dist=6, drop_mask_prob=1.0),
+    4: dict(task="full", clutter_density=0.10, max_goal_dist=6, drop_mask_prob=0.5),
+    5: dict(task="full", clutter_density=0.10, max_goal_dist=6),
+    6: dict(task="full", clutter_density=0.20),  # the real task
+}
+
 # Everything that defines a training setup. The baseline uses the same setup but
 # trains only on the final stage (the real task), which is identical in all setups.
 #   ent_coef   entropy bonus: keeps the policy exploring (0 = SB3 default)
 #   mix_prob   share of curriculum episodes replayed from a random earlier stage
+#   suffix     results folder suffix: results/<agent><suffix>_s<seed>
+#   baseline_suffix  which baseline runs to compare against. The baseline only depends on
+#   the final stage and ent_coef, so setups that share them share a baseline.
 CURRICULA = {
-    "phase2":    dict(stages=STAGES_PHASE2, ent_coef=0.0, mix_prob=0.0, suffix=""),
-    "phase2_v2": dict(stages=STAGES_PHASE2_V2, ent_coef=0.0, mix_prob=0.0, suffix="_v2"),
-    "phase3":    dict(stages=STAGES_PHASE3, ent_coef=0.01, mix_prob=0.2, suffix="_p3"),
+    "phase2":    dict(stages=STAGES_PHASE2, ent_coef=0.0, mix_prob=0.0,
+                      suffix="", baseline_suffix=""),
+    "phase2_v2": dict(stages=STAGES_PHASE2_V2, ent_coef=0.0, mix_prob=0.0,
+                      suffix="_v2", baseline_suffix=""),
+    "phase3":    dict(stages=STAGES_PHASE3, ent_coef=0.01, mix_prob=0.2,
+                      suffix="_p3", baseline_suffix="_p3"),
+    "phase4":    dict(stages=STAGES_PHASE4, ent_coef=0.01, mix_prob=0.2,
+                      suffix="_p4", baseline_suffix="_p3"),
 }
-DEFAULT_CURRICULUM = "phase3"
+DEFAULT_CURRICULUM = "phase4"
 
 
 def stage_settings(curriculum, stage):

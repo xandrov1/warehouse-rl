@@ -1,7 +1,7 @@
 """Step 9: evaluate trained models on unseen layouts of each stage.
 
     python evaluate.py                     # all runs in results/
-    python evaluate.py --runs "*_p3_s*"    # only phase 3 runs
+    python evaluate.py --runs "*_p4_s*"    # only phase 4 runs
     python evaluate.py --checkpoints       # also the models saved when a stage was passed
 
 Reads results/<run>/model.zip (and model_passed_stage*.zip with --checkpoints) and

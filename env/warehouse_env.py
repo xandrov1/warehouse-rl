@@ -15,7 +15,12 @@ Tasks:
                 used by the early curriculum stages
 
 Curriculum settings (all can be changed with set_settings()):
-    drop_only_at_goal  mask DROP everywhere except the goal cell, so wrong drops
+    drop_mask_prob     chance that an episode is "guided": DROP is masked everywhere
+                       except the goal cell, so wrong drops are impossible. 1.0 = every
+                       episode guided, 0.5 = half, 0.0 = none. Lets the curriculum
+                       remove the guidance gradually. Episodes report guided=True/False.
+    drop_only_at_goal  same as drop_mask_prob=1.0 (kept for the Phase 3 runs): mask DROP
+                       everywhere except the goal cell, so wrong drops
                        are impossible (the "guided delivery" stage)
     mix_settings       list of earlier-stage settings; with probability mix_prob an
     mix_prob           episode uses one of them instead, so earlier skills are not
@@ -43,7 +48,8 @@ class WarehouseEnv(gym.Env):
 
     def __init__(self, width=15, height=15, shelves=True, clutter_density=0.20,
                  task="full", max_goal_dist=None, max_order_dist=None, max_steps=200,
-                 drop_only_at_goal=False, mix_settings=None, mix_prob=0.0, tag=None,
+                 drop_only_at_goal=False, drop_mask_prob=0.0,
+                 mix_settings=None, mix_prob=0.0, tag=None,
                  render_mode=None):
         super().__init__()
         assert task in ("full", "navigate")
@@ -52,9 +58,11 @@ class WarehouseEnv(gym.Env):
                                   clutter_density=clutter_density, task=task,
                                   max_goal_dist=max_goal_dist, max_order_dist=max_order_dist,
                                   max_steps=max_steps, drop_only_at_goal=drop_only_at_goal,
+                                  drop_mask_prob=drop_mask_prob,
                                   mix_settings=mix_settings, mix_prob=mix_prob, tag=tag)
         self.settings = dict(self.base_settings)
         self.replay = False
+        self.guided = False
         assert render_mode is None or render_mode in self.metadata["render_modes"]
         self.render_mode = render_mode
         self.renderer = None
@@ -92,6 +100,10 @@ class WarehouseEnv(gym.Env):
         self.map = WarehouseMap(width=s["width"], height=s["height"], shelves=s["shelves"],
                                 clutter_density=s["clutter_density"], rng=self.np_random)
         self._place_robot_and_goal()
+        # decided after the layout, so the layout does not depend on drop_mask_prob;
+        # no random draw at all when drop_mask_prob is 0 (keeps Phase 3 runs reproducible)
+        self.guided = bool(s["drop_only_at_goal"]) or (
+            s["drop_mask_prob"] > 0 and self.np_random.random() < s["drop_mask_prob"])
 
         self.carrying = False
         self.steps = 0
@@ -148,7 +160,7 @@ class WarehouseEnv(gym.Env):
                         wrong_drop=outcome == "wrong_drop",
                         episode_steps=self.steps,
                         shortest_path=self.shortest_path,
-                        tag=s["tag"], replay=self.replay)
+                        tag=s["tag"], replay=self.replay, guided=self.guided)
         if self.render_mode == "human":
             self.render()
         return self._obs(), float(reward), terminated, truncated, info
@@ -188,7 +200,7 @@ class WarehouseEnv(gym.Env):
                 and self.robot in self.map.pickup)
 
     def _can_drop(self):
-        if self.settings["drop_only_at_goal"]:
+        if self.guided:
             return self.carrying and self.robot == self.goal
         return self.carrying and self.map.is_delivery_cell(*self.robot)
 
