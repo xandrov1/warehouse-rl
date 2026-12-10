@@ -6,7 +6,7 @@ A single robot in a 2D grid warehouse picks up an object at the pickup zone and 
  
 ## Status
  
-The environment is complete and tested. The first training runs (Phase 2: 3 seeds per agent, 1.5M steps) stalled at the pick-and-drop stage, and the baseline never delivered; see [Phase 2 results](#phase-2-results). Phase 3 added a guided delivery stage, replay of earlier stages, and an entropy bonus: every seed got through pick and drop and one reached the real task, but two collapsed when the guidance was removed; see [Phase 3](#phase-3-fixing-the-stage-3-stall). Phase 4 removes the guidance gradually: all three seeds learned the full task, with 24–25% success on the real task (baseline 0%); see [Phase 4](#phase-4-gradual-unmasking).
+The environment is complete and tested. The first training runs (Phase 2: 3 seeds per agent, 1.5M steps) stalled at the pick-and-drop stage, and the baseline never delivered; see [Phase 2 results](#phase-2-results). Phase 3 added a guided delivery stage, replay of earlier stages, and an entropy bonus: every seed got through pick and drop and one reached the real task, but two collapsed when the guidance was removed; see [Phase 3](#phase-3-fixing-the-stage-3-stall). Phase 4 removes the guidance gradually: all three seeds learned the full task, with 24–25% success on the real task (baseline 0%); see [Phase 4](#phase-4-gradual-unmasking). A further clutter stage (Phase 5) did not improve this; the remaining limit is the robot's lack of memory in dense clutter.
  
 | Step | What | Status |
 |---|---|---|
@@ -283,7 +283,26 @@ All three seeds learned the full task (Phase 3: one of three). Wrong drops stay 
 
 ![Phase 4 learning curves](figures/learning_curves_phase4.png)
  
+## Phase 5: separate clutter stage (no improvement)
+
+Phase 4 plateaued at about 25% on the real task. `diagnose.py` tested the Phase 4 models on the two changes between Stage 5 and the real task separately (100 unseen layouts each):
+
+| Setting | Success (3 seeds) |
+|---|---|
+| Stage 5 (10% clutter, start near) | 63–78% |
+| Start anywhere, 10% clutter | 61–67% |
+| 20% clutter, start near | 36–40% |
+| Real task (20% clutter, start anywhere) | 16–21% |
+
+Most of the drop is cause by the extra clutter, not the start distance. Phase 5 therefore added a stage between them: 20% clutter with the start near (Stage 6), before the real task (Stage 7). Everything else matches Phase 4.
+
+**Result:** no seed passed the new stage. Training success on it stayed flat at 32–51% for 500–750k steps, so no seed reached Stage 7, and real-task success stayed at about 20–28%, the same as Phase 4.
+
+**Why:** with plenty of training time at 20% clutter and a near start, the robot still plateaus, so the limit is not the size of the curriculum step. The robot has no memory of where it has been; in dense clutter it moves back and forth in front of obstacles (its successful routes are already about twice the shortest path). More stages cannot fix that. Frame stacking, which gives the policy its last few observations, is the next step (see below).
+
+Results: `results/curriculum_p5_s*/` (training logs only; no separate evaluation, since the training checks show no change from Phase 4).
+
 ## Possible extensions
  
 - A third agent with potential-based reward shaping (using BFS distance), to compare curriculum learning against reward shaping
-- Frame stacking, if the robot oscillates near dead ends (the policy has no memory of visited cells)
+- Frame stacking, to give the policy short-term memory: Phase 5 suggests this is what limits performance in heavy clutter. It changes the observation, so the baseline would need to be retrained too
