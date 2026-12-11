@@ -65,6 +65,14 @@ STAGES_PHASE4 = {
     6: dict(task="full", clutter_density=0.20),  # the real task
 }
 
+# Phase 5. Phase 4 got every seed through the full task, but success on the real task
+# stayed near 25%. diagnose.py showed the jump from Stage 5 to the real task is hard
+# because clutter doubles (10% -> 20%), not because the start is farther away.
+# New Stage 6 raises clutter to 20% while keeping the start near.
+STAGES_PHASE5 = dict(STAGES_PHASE4)
+STAGES_PHASE5[6] = dict(task="full", clutter_density=0.20, max_goal_dist=6)
+STAGES_PHASE5[7] = dict(task="full", clutter_density=0.20)  # the real task
+
 # Everything that defines a training setup. The baseline uses the same setup but
 # trains only on the final stage (the real task), which is identical in all setups.
 #   ent_coef   entropy bonus: keeps the policy exploring (0 = SB3 default)
@@ -81,8 +89,10 @@ CURRICULA = {
                       suffix="_p3", baseline_suffix="_p3"),
     "phase4":    dict(stages=STAGES_PHASE4, ent_coef=0.01, mix_prob=0.2,
                       suffix="_p4", baseline_suffix="_p3"),
+    "phase5":    dict(stages=STAGES_PHASE5, ent_coef=0.01, mix_prob=0.2,
+                      suffix="_p5", baseline_suffix="_p3"),
 }
-DEFAULT_CURRICULUM = "phase4"
+DEFAULT_CURRICULUM = "phase5"
 
 
 def stage_settings(curriculum, stage):
