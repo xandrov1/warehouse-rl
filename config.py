@@ -92,7 +92,7 @@ CURRICULA = {
     "phase5":    dict(stages=STAGES_PHASE5, ent_coef=0.01, mix_prob=0.2,
                       suffix="_p5", baseline_suffix="_p3"),
 }
-DEFAULT_CURRICULUM = "phase5"
+DEFAULT_CURRICULUM = "phase4"   # the reported results; use --curriculum phase5 for Phase 5
 
 
 def stage_settings(curriculum, stage):

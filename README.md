@@ -17,16 +17,16 @@ The environment is complete and tested. The first training runs (Phase 2: 3 seed
 | 5 | Sanity checks (random agent, `check_env`) | Done |
 | 6 | Define curriculum stages | Done; Phase 3 adds a guided delivery stage |
 | 7 | Curriculum logic (advance at >80% success over last 100 episodes) | Done |
-| 8 | Training: curriculum vs. baseline, 3 seeds each | Phases 2, 3 and 4 done |
-| 9 | Evaluation on unseen final-stage layouts | Done for Phases 2, 3 and 4 |
-| 10 | Plots, results, rollout videos | First version |
+| 8 | Training: curriculum vs. baseline, 3 seeds each | Done (Phases 2–5) |
+| 9 | Evaluation on unseen final-stage layouts | Done (Phases 2–4; Phase 5 see below) |
+| 10 | Plots, results, rollout videos | Done |
  
 ## Setup
  
 Requires Python 3.12.
  
 ```bash
-git clone <repo-url>
+git clone https://github.com/xandrov1/warehouse-rl.git
 cd warehouse-rl
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -36,11 +36,51 @@ python check_setup.py
  
 `check_setup.py` prints the installed package versions and runs a short MaskablePPO training run. A successful install ends with `Setup OK`. All training runs on CPU; no GPU is required.
  
-Tested versions:
- 
+`requirements.txt` pins exact versions (Python 3.12):
+
 ```
-gymnasium 1.4.0 · pygame 2.6.1 · stable-baselines3 2.9.2 · sb3-contrib 2.9.2 · torch 2.15.0 (CPU) · matplotlib 3.11.2
+gymnasium 1.4.0 · pygame 2.6.1 · stable-baselines3 2.9.2 · sb3-contrib 2.9.2 · torch 2.15.0 (CPU) · matplotlib 3.11.2 · numpy 2.5.5 · pandas 3.1.2 · tensorboard 2.22.0
 ```
+
+**Data:** no dataset, pretrained model or external file is needed. Every warehouse layout is generated from its seed by `env/warehouse_map.py`.
+
+## Reproducing the results
+
+Seeds are `0, 1, 2` for every agent (`SEEDS` in `config.py`). Evaluation layouts use seeds offset by 10,000 (`EVAL_SEED_OFFSET`), so they are never seen in training. All other settings (rewards, stages, 1.5M steps, entropy bonus, replay) are in `config.py`, and each run records its setup in `results/<run>/run.json`.
+
+```bash
+# 0. checks
+python test_map.py
+python test_env.py
+python sanity_check.py                  # random vs scripted expert, check_env
+
+# 1. train (repeat for --seed 1 and --seed 2)
+python train.py --agent curriculum --seed 0 --curriculum phase2   # results/curriculum_s0
+python train.py --agent baseline   --seed 0 --curriculum phase2   # results/baseline_s0
+python train.py --agent curriculum --seed 0 --curriculum phase3   # results/curriculum_p3_s0
+python train.py --agent baseline   --seed 0 --curriculum phase3   # results/baseline_p3_s0 (baseline for Phases 3-5)
+python train.py --agent curriculum --seed 0 --curriculum phase4   # results/curriculum_p4_s0 (main result)
+python train.py --agent curriculum --seed 0 --curriculum phase5   # results/curriculum_p5_s0
+
+# 2. evaluate on unseen layouts
+python evaluate.py --runs "*_s[0-9]" --checkpoints                # results/eval.csv (Phase 2)
+python evaluate.py --runs "*_p3_s*" --out results/eval_phase3.csv
+python evaluate.py --runs "*_p[34]_s*" --out results/eval_phase4.csv
+python diagnose.py                                                # Phase 5 diagnosis (clutter vs start distance)
+
+# 3. figures
+python plot.py --curriculum phase2      # figures/learning_curves.png
+python plot.py --curriculum phase3      # figures/learning_curves_phase3.png
+python plot.py                          # figures/learning_curves_phase4.png
+python plot_results.py                  # figures/results_success.png, figures/results_stages.png
+python record_video.py --seed 1         # figures/phase2_demo.mp4
+```
+
+`plot_results.py` only reads the committed CSV files, so the summary figures can be remade without retraining:
+
+![success on unseen layouts](figures/results_success.png)
+
+![curriculum stage per seed](figures/results_stages.png)
  
 ## Project structure
  
@@ -51,6 +91,13 @@ warehouse-rl/
 ├── check_setup.py       # verifies the install
 ├── test_map.py          # tests for the map generator
 ├── test_env.py          # tests for the environment rules
+├── sanity_check.py      # random vs scripted expert, check_env
+├── train.py             # training (curriculum or baseline)
+├── evaluate.py          # evaluation on unseen layouts
+├── diagnose.py          # Phase 5 diagnosis
+├── plot.py              # learning curves
+├── plot_results.py      # summary figures from the result CSVs
+├── record_video.py      # rollout video of a trained robot
 ├── watch.py             # watch the robot live or save a GIF
 ├── env/
 │   ├── __init__.py
@@ -58,8 +105,9 @@ warehouse-rl/
 │   ├── warehouse_env.py # Gymnasium environment
 │   ├── renderer.py      # Pygame drawing
 │   └── scripted.py      # scripted expert and random agents (testing and demos only)
-├── results/             # logs, saved models, eval CSVs (later)
-└── figures/             # plots, GIFs, and videos
+├── results/             # per-run logs (run.json, stages.csv, eval_curve.csv) and eval CSVs
+├── figures/             # plots, GIFs, and videos
+└── Deliverables/        # final presentation
 ```
  
 ## config.py
@@ -165,7 +213,7 @@ Colors: blue circle = robot (orange box on it = carrying), dark green = goal cel
  
 The environment supports three render modes: `human` (live window, drawn automatically every step), `rgb_array` (image arrays for GIFs and videos), and `ansi` (text map). Rendering is off by default, so it does not slow down training.
  
-The scripted agents in `env/scripted.py` are references, not learning agents. The expert uses BFS on the full map and always takes the shortest route (about +9.4 reward per episode); the random agent picks any valid action (typically runs out of steps with around −60 reward). A `--agent trained` option will be added once models are trained.
+The scripted agents in `env/scripted.py` are references, not learning agents. The expert uses BFS on the full map and always takes the shortest route (about +9.4 reward per episode); the random agent picks any valid action (typically runs out of steps with around −60 reward).
  
 ## Phase 2 results
 
