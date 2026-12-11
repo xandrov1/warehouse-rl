@@ -42,11 +42,11 @@ python check_setup.py
 gymnasium 1.4.0 · pygame 2.6.1 · stable-baselines3 2.9.2 · sb3-contrib 2.9.2 · torch 2.15.0 (CPU) · matplotlib 3.11.2 · numpy 2.5.5 · pandas 3.1.2 · tensorboard 2.22.0
 ```
 
-**Data:** no dataset, pretrained model or external file is needed. Every warehouse layout is generated from its seed by `env/warehouse_map.py`.
+No dataset is needed: every layout is generated from its seed.
 
 ## Reproducing the results
 
-Seeds are `0, 1, 2` for every agent (`SEEDS` in `config.py`). Evaluation layouts use seeds offset by 10,000 (`EVAL_SEED_OFFSET`), so they are never seen in training. All other settings (rewards, stages, 1.5M steps, entropy bonus, replay) are in `config.py`, and each run records its setup in `results/<run>/run.json`.
+Seeds `0, 1, 2`; evaluation layouts are offset by 10,000, so they are never seen in training. All settings are in `config.py`; each run saves its setup to `results/<run>/run.json`.
 
 ```bash
 # 0. checks
@@ -76,7 +76,7 @@ python plot_results.py                  # figures/results_success.png, figures/r
 python record_video.py --seed 1         # figures/phase2_demo.mp4
 ```
 
-`plot_results.py` only reads the committed CSV files, so the summary figures can be remade without retraining:
+`plot_results.py` reads only the committed CSVs, so no retraining is needed:
 
 ![success on unseen layouts](figures/results_success.png)
 
