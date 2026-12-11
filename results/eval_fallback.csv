@@ -1,0 +1,13 @@
+pick_drop,seed,task,episodes,success,picked,wrong_drop
+policy,0,"full task, 10% clutter",100,0.1,0.97,0.79
+scripted,0,"full task, 10% clutter",100,0.6,0.99,0.0
+policy,0,real task,200,0.045,0.47,0.34
+scripted,0,real task,200,0.21,0.515,0.0
+policy,1,"full task, 10% clutter",100,0.15,0.99,0.76
+scripted,1,"full task, 10% clutter",100,0.69,1.0,0.0
+policy,1,real task,200,0.045,0.425,0.28
+scripted,1,real task,200,0.185,0.455,0.0
+policy,2,"full task, 10% clutter",100,0.21,0.99,0.76
+scripted,2,"full task, 10% clutter",100,0.71,1.0,0.0
+policy,2,real task,200,0.06,0.5,0.35
+scripted,2,real task,200,0.26,0.51,0.0

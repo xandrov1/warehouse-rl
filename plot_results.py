@@ -60,7 +60,7 @@ for ax, (title, pattern, curriculum) in zip(axes, PHASES):
     final = config.final_stage(curriculum)
     for run in sorted(glob.glob(os.path.join(R, pattern, "stages.csv"))):
         df = pd.read_csv(run)
-        seed = run.split("_s")[-1].split(os.sep)[0]
+        seed = os.path.basename(os.path.dirname(run)).rsplit("_s", 1)[1]
         x = list(df.timesteps) + [config.TOTAL_TIMESTEPS]
         y = list(df.stage) + [df.stage.iloc[-1]]
         ax.step(x, y, where="post", lw=1.8, label=f"seed {seed}")

@@ -1,0 +1,8 @@
+{
+  "agent": "baseline",
+  "seed": 1,
+  "steps": 1500000,
+  "curriculum": "phase3",
+  "ent_coef": 0.01,
+  "mix_prob": 0.2
+}
