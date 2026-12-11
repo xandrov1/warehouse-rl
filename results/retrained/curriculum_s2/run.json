@@ -1,0 +1,8 @@
+{
+  "agent": "curriculum",
+  "seed": 2,
+  "steps": 400000,
+  "curriculum": "phase2",
+  "ent_coef": 0.0,
+  "mix_prob": 0.0
+}

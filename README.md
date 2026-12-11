@@ -67,6 +67,7 @@ python evaluate.py --runs "*_s[0-9]" --checkpoints                # results/eval
 python evaluate.py --runs "*_p3_s*" --out results/eval_phase3.csv
 python evaluate.py --runs "*_p[34]_s*" --out results/eval_phase4.csv
 python diagnose.py                                                # Phase 5 diagnosis (clutter vs start distance)
+python fallback.py                                                # results/eval_fallback.csv (see Fallback)
 
 # 3. figures
 python plot.py --curriculum phase2      # figures/learning_curves.png
@@ -74,6 +75,15 @@ python plot.py --curriculum phase3      # figures/learning_curves_phase3.png
 python plot.py                          # figures/learning_curves_phase4.png
 python plot_results.py                  # figures/results_success.png, figures/results_stages.png
 python record_video.py --seed 1         # figures/phase2_demo.mp4
+```
+
+### Trained models
+
+`results/retrained/` holds trained models for Phase 4, Phase 3, the baseline, and the Phase 2 checkpoints used by `fallback.py`, with their training logs. They were retrained with the same code and seeds; training is not bit-exact across machines, so they score slightly differently from the original runs (`results/eval_retrained.csv`; Phase 4 real task 26%, 21.5%, 25.5% vs 24%, 24.5%, 25%).
+
+```bash
+python train.py --agent curriculum --seed 0 --name retrained/curriculum_p4             # and so on per run
+python evaluate.py --runs "retrained/*_p[34]_s*" --out results/eval_retrained.csv
 ```
 
 `plot_results.py` reads only the committed CSVs, so no retraining is needed:
@@ -95,6 +105,7 @@ warehouse-rl/
 ├── train.py             # training (curriculum or baseline)
 ├── evaluate.py          # evaluation on unseen layouts
 ├── diagnose.py          # Phase 5 diagnosis
+├── fallback.py          # scripted PICK/DROP fallback test
 ├── plot.py              # learning curves
 ├── plot_results.py      # summary figures from the result CSVs
 ├── record_video.py      # rollout video of a trained robot
@@ -105,7 +116,7 @@ warehouse-rl/
 │   ├── warehouse_env.py # Gymnasium environment
 │   ├── renderer.py      # Pygame drawing
 │   └── scripted.py      # scripted expert and random agents (testing and demos only)
-├── results/             # per-run logs (run.json, stages.csv, eval_curve.csv) and eval CSVs
+├── results/             # per-run logs, eval CSVs, and trained models (retrained/)
 ├── figures/             # plots, GIFs, and videos
 └── Deliverables/        # final presentation
 ```
@@ -349,6 +360,24 @@ Most of the drop is cause by the extra clutter, not the start distance. Phase 5 
 **Why:** with plenty of training time at 20% clutter and a near start, the robot still plateaus, so the limit is not the size of the curriculum step. The robot has no memory of where it has been; in dense clutter it moves back and forth in front of obstacles (its successful routes are already about twice the shortest path). More stages cannot fix that. Frame stacking, which gives the policy its last few observations, is the next step (see below).
 
 Results: `results/curriculum_p5_s*/` (training logs only; no separate evaluation, since the training checks show no change from Phase 4).
+
+## Fallback: scripted PICK and DROP
+
+The proposal's fallback: PICK and DROP are scripted and the policy only drives. `fallback.py` tests the Phase 2 checkpoints from after the navigation stages, which never trained on PICK or DROP, both ways on the same unseen layouts (mean of 3 seeds, `results/eval_fallback.csv`):
+
+| | Policy does PICK/DROP | Scripted PICK/DROP |
+|---|---|---|
+| Full task, 10% clutter: success | 15.3% | 66.7% |
+| Real task: success | 5.0% | 21.8% |
+| Real task: wrong drops | 32.3% | 0% |
+| Real task: picked up | 46.5% | 49.3% |
+
+Driving alone handles light clutter; the drop decision is what broke Phase 2. Phase 4 learns PICK and DROP itself and still does better on the real task (24.5%). Both pick up only about half the time, so the remaining limit is driving in heavy clutter.
+
+```bash
+python train.py --agent curriculum --curriculum phase2 --seed 0 --steps 400000 --name retrained/curriculum
+python fallback.py
+```
 
 ## Possible extensions
  
