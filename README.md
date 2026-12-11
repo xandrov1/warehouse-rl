@@ -6,7 +6,7 @@ A single robot in a 2D grid warehouse picks up an object at the pickup zone and 
  
 ## Status
  
-The environment is complete and tested. The first training runs (Phase 2: 3 seeds per agent, 1.5M steps) stalled at the pick-and-drop stage, and the baseline never delivered; see [Phase 2 results](#phase-2-results). Phase 3 added a guided delivery stage, replay of earlier stages, and an entropy bonus: every seed got through pick and drop and one reached the real task, but two collapsed when the guidance was removed; see [Phase 3](#phase-3-fixing-the-stage-3-stall). Phase 4 removes the guidance gradually: all three seeds learned the full task, with 24–25% success on the real task (baseline 0%); see [Phase 4](#phase-4-gradual-unmasking).
+The environment is complete and tested. The first training runs (Phase 2: 3 seeds per agent, 1.5M steps) stalled at the pick-and-drop stage, and the baseline never delivered; see [Phase 2 results](#phase-2-results). Phase 3 added a guided delivery stage, replay of earlier stages, and an entropy bonus: every seed got through pick and drop and one reached the real task, but two collapsed when the guidance was removed; see [Phase 3](#phase-3-fixing-the-stage-3-stall). Phase 4 removes the guidance gradually: all three seeds learned the full task, with 24–25% success on the real task (baseline 0%); see [Phase 4](#phase-4-gradual-unmasking). A further clutter stage (Phase 5) did not improve this; the remaining limit is the robot's lack of memory in dense clutter.
  
 | Step | What | Status |
 |---|---|---|
@@ -17,16 +17,16 @@ The environment is complete and tested. The first training runs (Phase 2: 3 seed
 | 5 | Sanity checks (random agent, `check_env`) | Done |
 | 6 | Define curriculum stages | Done; Phase 3 adds a guided delivery stage |
 | 7 | Curriculum logic (advance at >80% success over last 100 episodes) | Done |
-| 8 | Training: curriculum vs. baseline, 3 seeds each | Phases 2, 3 and 4 done |
-| 9 | Evaluation on unseen final-stage layouts | Done for Phases 2, 3 and 4 |
-| 10 | Plots, results, rollout videos | First version |
+| 8 | Training: curriculum vs. baseline, 3 seeds each | Done (Phases 2–5) |
+| 9 | Evaluation on unseen final-stage layouts | Done (Phases 2–4; Phase 5 see below) |
+| 10 | Plots, results, rollout videos | Done |
  
 ## Setup
  
 Requires Python 3.12.
  
 ```bash
-git clone <repo-url>
+git clone https://github.com/xandrov1/warehouse-rl.git
 cd warehouse-rl
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -36,11 +36,51 @@ python check_setup.py
  
 `check_setup.py` prints the installed package versions and runs a short MaskablePPO training run. A successful install ends with `Setup OK`. All training runs on CPU; no GPU is required.
  
-Tested versions:
- 
+`requirements.txt` pins exact versions (Python 3.12):
+
 ```
-gymnasium 1.4.0 · pygame 2.6.1 · stable-baselines3 2.9.2 · sb3-contrib 2.9.2 · torch 2.15.0 (CPU) · matplotlib 3.11.2
+gymnasium 1.4.0 · pygame 2.6.1 · stable-baselines3 2.9.2 · sb3-contrib 2.9.2 · torch 2.15.0 (CPU) · matplotlib 3.11.2 · numpy 2.5.5 · pandas 3.1.2 · tensorboard 2.22.0
 ```
+
+No dataset is needed: every layout is generated from its seed.
+
+## Reproducing the results
+
+Seeds `0, 1, 2`; evaluation layouts are offset by 10,000, so they are never seen in training. All settings are in `config.py`; each run saves its setup to `results/<run>/run.json`.
+
+```bash
+# 0. checks
+python test_map.py
+python test_env.py
+python sanity_check.py                  # random vs scripted expert, check_env
+
+# 1. train (repeat for --seed 1 and --seed 2)
+python train.py --agent curriculum --seed 0 --curriculum phase2   # results/curriculum_s0
+python train.py --agent baseline   --seed 0 --curriculum phase2   # results/baseline_s0
+python train.py --agent curriculum --seed 0 --curriculum phase3   # results/curriculum_p3_s0
+python train.py --agent baseline   --seed 0 --curriculum phase3   # results/baseline_p3_s0 (baseline for Phases 3-5)
+python train.py --agent curriculum --seed 0 --curriculum phase4   # results/curriculum_p4_s0 (main result)
+python train.py --agent curriculum --seed 0 --curriculum phase5   # results/curriculum_p5_s0
+
+# 2. evaluate on unseen layouts
+python evaluate.py --runs "*_s[0-9]" --checkpoints                # results/eval.csv (Phase 2)
+python evaluate.py --runs "*_p3_s*" --out results/eval_phase3.csv
+python evaluate.py --runs "*_p[34]_s*" --out results/eval_phase4.csv
+python diagnose.py                                                # Phase 5 diagnosis (clutter vs start distance)
+
+# 3. figures
+python plot.py --curriculum phase2      # figures/learning_curves.png
+python plot.py --curriculum phase3      # figures/learning_curves_phase3.png
+python plot.py                          # figures/learning_curves_phase4.png
+python plot_results.py                  # figures/results_success.png, figures/results_stages.png
+python record_video.py --seed 1         # figures/phase2_demo.mp4
+```
+
+`plot_results.py` reads only the committed CSVs, so no retraining is needed:
+
+![success on unseen layouts](figures/results_success.png)
+
+![curriculum stage per seed](figures/results_stages.png)
  
 ## Project structure
  
@@ -51,6 +91,13 @@ warehouse-rl/
 ├── check_setup.py       # verifies the install
 ├── test_map.py          # tests for the map generator
 ├── test_env.py          # tests for the environment rules
+├── sanity_check.py      # random vs scripted expert, check_env
+├── train.py             # training (curriculum or baseline)
+├── evaluate.py          # evaluation on unseen layouts
+├── diagnose.py          # Phase 5 diagnosis
+├── plot.py              # learning curves
+├── plot_results.py      # summary figures from the result CSVs
+├── record_video.py      # rollout video of a trained robot
 ├── watch.py             # watch the robot live or save a GIF
 ├── env/
 │   ├── __init__.py
@@ -58,8 +105,9 @@ warehouse-rl/
 │   ├── warehouse_env.py # Gymnasium environment
 │   ├── renderer.py      # Pygame drawing
 │   └── scripted.py      # scripted expert and random agents (testing and demos only)
-├── results/             # logs, saved models, eval CSVs (later)
-└── figures/             # plots, GIFs, and videos
+├── results/             # per-run logs (run.json, stages.csv, eval_curve.csv) and eval CSVs
+├── figures/             # plots, GIFs, and videos
+└── Deliverables/        # final presentation
 ```
  
 ## config.py
@@ -165,7 +213,7 @@ Colors: blue circle = robot (orange box on it = carrying), dark green = goal cel
  
 The environment supports three render modes: `human` (live window, drawn automatically every step), `rgb_array` (image arrays for GIFs and videos), and `ansi` (text map). Rendering is off by default, so it does not slow down training.
  
-The scripted agents in `env/scripted.py` are references, not learning agents. The expert uses BFS on the full map and always takes the shortest route (about +9.4 reward per episode); the random agent picks any valid action (typically runs out of steps with around −60 reward). A `--agent trained` option will be added once models are trained.
+The scripted agents in `env/scripted.py` are references, not learning agents. The expert uses BFS on the full map and always takes the shortest route (about +9.4 reward per episode); the random agent picks any valid action (typically runs out of steps with around −60 reward).
  
 ## Phase 2 results
 
@@ -283,7 +331,26 @@ All three seeds learned the full task (Phase 3: one of three). Wrong drops stay 
 
 ![Phase 4 learning curves](figures/learning_curves_phase4.png)
  
+## Phase 5: separate clutter stage (no improvement)
+
+Phase 4 plateaued at about 25% on the real task. `diagnose.py` tested the Phase 4 models on the two changes between Stage 5 and the real task separately (100 unseen layouts each):
+
+| Setting | Success (3 seeds) |
+|---|---|
+| Stage 5 (10% clutter, start near) | 63–78% |
+| Start anywhere, 10% clutter | 61–67% |
+| 20% clutter, start near | 36–40% |
+| Real task (20% clutter, start anywhere) | 16–21% |
+
+Most of the drop is cause by the extra clutter, not the start distance. Phase 5 therefore added a stage between them: 20% clutter with the start near (Stage 6), before the real task (Stage 7). Everything else matches Phase 4.
+
+**Result:** no seed passed the new stage. Training success on it stayed flat at 32–51% for 500–750k steps, so no seed reached Stage 7, and real-task success stayed at about 20–28%, the same as Phase 4.
+
+**Why:** with plenty of training time at 20% clutter and a near start, the robot still plateaus, so the limit is not the size of the curriculum step. The robot has no memory of where it has been; in dense clutter it moves back and forth in front of obstacles (its successful routes are already about twice the shortest path). More stages cannot fix that. Frame stacking, which gives the policy its last few observations, is the next step (see below).
+
+Results: `results/curriculum_p5_s*/` (training logs only; no separate evaluation, since the training checks show no change from Phase 4).
+
 ## Possible extensions
  
 - A third agent with potential-based reward shaping (using BFS distance), to compare curriculum learning against reward shaping
-- Frame stacking, if the robot oscillates near dead ends (the policy has no memory of visited cells)
+- Frame stacking, to give the policy short-term memory: Phase 5 suggests this is what limits performance in heavy clutter. It changes the observation, so the baseline would need to be retrained too
